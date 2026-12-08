@@ -1,2 +1,3 @@
-audiomentations
-numpy
+audiomentations==0.43.1
+tqdm==4.70.1
+soundfile==0.14.0
