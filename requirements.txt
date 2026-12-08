@@ -1,3 +1,4 @@
 audiomentations==0.43.1
-tqdm==4.70.1
+numpy==2.2.6
 soundfile==0.14.0
+tqdm==4.70.1

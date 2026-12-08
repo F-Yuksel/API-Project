@@ -1,4 +1,7 @@
-import audiomentations
+import random
+import numpy as np
+import soundfile as sf
+from audiomentations import AddGaussianSNR
 from pathlib import Path
 import shutil
 from tqdm import tqdm
@@ -31,7 +34,7 @@ wanted_validation = ["bonafide", "A01", "A02", "A03", "A04", "A05", "A06"]
 def copy_data(protocol, audio_dir, out_root, wanted, label):
     """Copy data from the LA dataset to the designated folders"""
 
-    # collect files to copy
+    # collect files to copy per type
     jobs = []
     with open(protocol) as f:
         for line in f:
@@ -43,6 +46,7 @@ def copy_data(protocol, audio_dir, out_root, wanted, label):
             if group in wanted:
                 jobs.append((group, audio_dir / f"{file_id}.flac"))
 
+    # create designation filepaths
     for i in wanted:
         (out_root / i / "clean").mkdir(parents=True, exist_ok=True)
 
@@ -50,11 +54,15 @@ def copy_data(protocol, audio_dir, out_root, wanted, label):
     counts = {i: 0 for i in wanted}
     missing = 0
     skipped = 0
+
+    # check each file, includes a progress bar
     for group, src in tqdm(jobs, desc=label, unit="file"):
         if not src.exists():
             missing += 1
             continue
         dst = out_root / group / "clean" / src.name
+
+        # skip if exists and complete, else copy the file
         if dst.exists() and dst.stat().st_size == src.stat().st_size:
             skipped +=1
         else:
@@ -63,13 +71,44 @@ def copy_data(protocol, audio_dir, out_root, wanted, label):
 
     print(counts, "missing:", missing, "already present:", skipped)
 
-# def degrade_test_data():
-#     """Add degradations to the testing data and put it in the designated folders"""
-#     pass
+def noise_degradation(splits, min_snr_db, max_snr_db, out_name="noise", seed=1210):
+    """Add Gaussian noise to every .flac in the clean data folders
+    and write the result to the 'noise' folders."""
+    random.seed(seed)
+    np.random.seed(seed)
 
-# def degrade_train_data():
-#     """Add degradations to the training data and put it in the designated folders"""
-#     pass
+    # define the noise transformation
+    transform = AddGaussianSNR(min_snr_db=min_snr_db, max_snr_db=max_snr_db, p=1.0)
+
+    # collect each file to transform
+    jobs = []
+    for out_root, wanted in splits:
+        for group in wanted:
+            clean_dir = out_root / group / "clean"
+            noise_dir = out_root / group / out_name
+            noise_dir.mkdir(parents=True, exist_ok=True)
+            for src in sorted(clean_dir.glob("*.flac")):
+                jobs.append((src, noise_dir / src.name))
+
+    # transform and save
+    skipped = 0
+    for src, dst in tqdm(jobs, desc=f"Adding {out_name}", unit="file"):
+        if dst.exists():
+            skipped +=1
+            continue
+        sound, sr = sf.read(src, dtype="float32")
+        noisy = transform(sound, sample_rate=sr)
+        noisy = np.clip(noisy, -1.0, 1.0)
+
+        tmp = dst.with_name(dst.stem + ".tmp")
+        sf.write(tmp, noisy, sr, format="FLAC", subtype="PCM_16")
+        tmp.replace(dst)
+
+    print(f"Done: {len(jobs)} files, already present: {skipped}")
+
+def compression_degradation():
+    """Add degradations to the training data and put it in the designated folders"""
+    pass
 
 
 def main():
@@ -82,11 +121,16 @@ def main():
     print("Finished copying files!")
 
     # add degradations to data
-    # print("Adding degradations to the testing data...")
-    # degrade_test_data
-    # print("Adding degradations to the training data...")
-    # degrade_train_data
-    # print("Finished adding degradations!")
+    print("Adding noise degradation to testing data...")
+    noise_degradation([(test_out_root, wanted_testing)], min_snr_db=10, max_snr_db=10)
+    print("Adding noise degradation to training data...")
+    noise_degradation([(train_out_root, wanted_training)], min_snr_db=5, max_snr_db=20)
+    print("Adding noise degradation to validation data...")
+    noise_degradation([(validation_out_root, wanted_training)], min_snr_db=5, max_snr_db=20)
+
+
+
+    print("Finished adding degradations!")
 
 if __name__ == "__main__":
     main()
