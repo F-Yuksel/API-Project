@@ -1,7 +1,7 @@
 import random
 import numpy as np
 import soundfile as sf
-from audiomentations import AddGaussianSNR
+from audiomentations import AddGaussianSNR, Mp3Compression
 from pathlib import Path
 import shutil
 from tqdm import tqdm
@@ -106,9 +106,41 @@ def noise_degradation(splits, min_snr_db, max_snr_db, out_name="noise", seed=121
 
     print(f"Done: {len(jobs)} files, already present: {skipped}")
 
-def compression_degradation():
-    """Add degradations to the training data and put it in the designated folders"""
-    pass
+def compression_degradation(splits, min_bitrate, max_bitrate, out_name="compression", seed=1210):
+    """Apply MP3 compression to every .flac in the clean data folders
+    and write the result to the 'compression' folders."""
+    random.seed(seed)
+    np.random.seed(seed)
+
+    # define the compression transform
+    transform = Mp3Compression(min_bitrate=min_bitrate, max_bitrate=max_bitrate,
+                                backend="fast-mp3-augment", preserve_delay=False, p=1.0)
+
+    # collect each file to transform
+    jobs = []
+    for out_root, wanted in splits:
+        for group in wanted:
+            clean_dir = out_root / group / "clean"
+            compress_dir = out_root / group / out_name
+            compress_dir.mkdir(parents=True, exist_ok=True)
+            for src in sorted(clean_dir.glob("*.flac")):
+                jobs.append((src, compress_dir / src.name))
+
+    # transform and save
+    skipped = 0
+    for src, dst in tqdm(jobs, desc=f"Adding {out_name}", unit="file"):
+        if dst.exists():
+            skipped +=1
+            continue
+        sound, sr = sf.read(src, dtype="float32")
+        compressed = transform(sound, sample_rate = sr)
+        compressed = np.clip(compressed, -1.0, 1.0)
+
+        tmp = dst.with_name(dst.stem + ".tmp")
+        sf.write(tmp, compressed, sr, format="FLAC", subtype="PCM_16")
+        tmp.replace(dst)
+
+    print(f"Done: {len(jobs)} files, already present: {skipped}")
 
 
 def main():
@@ -120,17 +152,24 @@ def main():
     copy_data(validation_protocol, validation_audio_dir, validation_out_root, wanted_validation, "Validation data")
     print("Finished copying files!")
 
-    # add degradations to data
+    # add noise
     print("Adding noise degradation to testing data...")
     noise_degradation([(test_out_root, wanted_testing)], min_snr_db=10, max_snr_db=10)
     print("Adding noise degradation to training data...")
     noise_degradation([(train_out_root, wanted_training)], min_snr_db=5, max_snr_db=20)
     print("Adding noise degradation to validation data...")
-    noise_degradation([(validation_out_root, wanted_training)], min_snr_db=5, max_snr_db=20)
+    noise_degradation([(validation_out_root, wanted_validation)], min_snr_db=5, max_snr_db=20)
 
-
+    # add compression
+    print("Adding compression degradation to testing data...")
+    compression_degradation([(test_out_root, wanted_testing)], min_bitrate=32, max_bitrate=32)
+    print("Adding compression degradation to training data...")
+    compression_degradation([(train_out_root, wanted_training)], min_bitrate=16, max_bitrate=64)
+    print("Adding compression degradation to validation data...")
+    compression_degradation([(validation_out_root, wanted_validation)], min_bitrate=16, max_bitrate=64)
 
     print("Finished adding degradations!")
 
+# Start the program
 if __name__ == "__main__":
     main()
