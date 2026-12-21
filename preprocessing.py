@@ -142,6 +142,42 @@ def compression_degradation(splits, min_bitrate, max_bitrate, out_name="compress
 
     print(f"Done: {len(jobs)} files, already present: {skipped}")
 
+def noise_and_compression(splits, min_bitrate, max_bitrate, out_name="noise_and_compression", seed=1210):
+    """Apply MP3 compression to every .flac in the noise data folders
+    and write the result to the 'noise and compression' folders."""
+    random.seed(seed)
+    np.random.seed(seed)
+
+    # define the compression transform
+    transform = Mp3Compression(min_bitrate=min_bitrate, max_bitrate=max_bitrate,
+                                backend="fast-mp3-augment", preserve_delay=False, p=1.0)
+
+    # collect each file to transform
+    jobs = []
+    for out_root, wanted in splits:
+        for group in wanted:
+            noise_dir = out_root / group / "noise"
+            compress_dir = out_root / group / out_name
+            compress_dir.mkdir(parents=True, exist_ok=True)
+            for src in sorted(noise_dir.glob("*.flac")):
+                jobs.append((src, compress_dir / src.name))
+
+    # transform and save
+    skipped = 0
+    for src, dst in tqdm(jobs, desc=f"Adding {out_name}", unit="file"):
+        if dst.exists():
+            skipped +=1
+            continue
+        sound, sr = sf.read(src, dtype="float32")
+        compressed = transform(sound, sample_rate = sr)
+        compressed = np.clip(compressed, -1.0, 1.0)
+
+        tmp = dst.with_name(dst.stem + ".tmp")
+        sf.write(tmp, compressed, sr, format="FLAC", subtype="PCM_16")
+        tmp.replace(dst)
+
+    print(f"Done: {len(jobs)} files, already present: {skipped}")
+
 
 def main():
     """Function where all other functionalities are called in order"""
@@ -167,6 +203,14 @@ def main():
     compression_degradation([(train_out_root, wanted_training)], min_bitrate=16, max_bitrate=64)
     print("Adding compression degradation to validation data...")
     compression_degradation([(validation_out_root, wanted_validation)], min_bitrate=16, max_bitrate=64)
+
+    #add compression to the noise
+    print("Adding compression degradation to testing data...")
+    noise_and_compression([(test_out_root, wanted_testing)], min_bitrate=32, max_bitrate=32)
+    print("Adding compression degradation to training data...")
+    noise_and_compression([(train_out_root, wanted_training)], min_bitrate=16, max_bitrate=64)
+    print("Adding compression degradation to validation data...")
+    noise_and_compression([(validation_out_root, wanted_validation)], min_bitrate=16, max_bitrate=64)
 
     print("Finished adding degradations!")
 
