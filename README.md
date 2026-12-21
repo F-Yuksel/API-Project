@@ -14,3 +14,10 @@ First run "python preprocessing.py". This copies the files from the LA folder to
 Then run "python finetune.py". This retrains the model on the different degradations.
 
 Finally run "python Main.py". This scores each model on all the degredations.
+
+spectrograms.py can be used to generate the spectrograms used in the paper. Make sure to edit the filepath.
+
+It should also be noted that the following files from the original AASIST repository were used: 
+["AASIST-L.pth", "AASIST.pth", "AASIST.py", "RawNet2Spoof.py", "RawNetGatSpoofST.py", "AASIST.conf", "data_utils.py", "evaluation.py"]
+These files are needed to run the AASIST model for our experiments. The original repository can be found here: "https://github.com/clovaai/aasist".
+The original paper proposing the model can be found here: "https://arxiv.org/abs/2110.01200"
